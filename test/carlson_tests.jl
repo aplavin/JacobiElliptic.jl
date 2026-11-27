@@ -772,7 +772,7 @@ end
         # outside the domain: NaN for the integrals it enters, the others unaffected
         @test all(isnan, Iterators.flatten(DRFDJ(T(NaN), y, z, (T(0.4),))))
         @test all(isnan, Iterators.flatten(DRFDJ(-x, y, z, (T(0.4),))))
-        @test DRFDJ(zero(T), zero(T), z, (T(0.4), -one(T)))[1:2] === (T(Inf), T(Inf)) && isequal(DRFDJ(zero(T), zero(T), z, (T(0.4), -one(T)))[3], (T(Inf), T(NaN)))
+        @test isequal(DRFDJ(zero(T), zero(T), z, (T(0.4), -one(T))), (T(Inf), T(Inf), (T(Inf), T(NaN))))
         RJ = DRFDJ(x, y, z, (-one(T), zero(T), T(0.4)))[3]
         @test isnan(RJ[1]) && isnan(RJ[2]) && RJ[3] ≈ₜ first(C.DRJ(x, y, z, T(0.4)))
         @inferred DRFDJ(x, y, z, (T(0.2), T(0.4), T(0.6)))

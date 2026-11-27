@@ -772,11 +772,41 @@ end
         # outside the domain: NaN for the integrals it enters, the others unaffected
         @test all(isnan, Iterators.flatten(DRFDJ(T(NaN), y, z, (T(0.4),))))
         @test all(isnan, Iterators.flatten(DRFDJ(-x, y, z, (T(0.4),))))
+        @test DRFDJ(zero(T), zero(T), z, (T(0.4), -one(T)))[1:2] === (T(Inf), T(Inf)) && isequal(DRFDJ(zero(T), zero(T), z, (T(0.4), -one(T)))[3], (T(Inf), T(NaN)))
         RJ = DRFDJ(x, y, z, (-one(T), zero(T), T(0.4)))[3]
         @test isnan(RJ[1]) && isnan(RJ[2]) && RJ[3] ≈ₜ first(C.DRJ(x, y, z, T(0.4)))
         @inferred DRFDJ(x, y, z, (T(0.2), T(0.4), T(0.6)))
         f(X, Y, Z, Ps) = (DRFDJ(X, Y, Z, Ps); @allocated DRFDJ(X, Y, Z, Ps))
         @test f(x, y, z, (T(0.2), T(0.4), T(0.6))) == 0
+    end
+end
+
+@testset "complete_integrals, incomplete_integrals" begin
+    C = JacobiElliptic.CarlsonAlg
+    (; complete_integrals, incomplete_integrals) = C
+    for T in (Float64, Float32)
+        ≈ₜ(a, b) = isapprox(a, b; rtol = 20eps(T), atol = 20eps(T))
+        # BigFloat references by the general functions (for m < 0 on the principal branch only: their imaginary-modulus
+        # transformation keeps only sinφ)
+        cases = map(1:2000) do i
+            m = T(i % 4 == 0 ? -mod(0.618i, 1.0) : 0.999mod(0.618i, 1.0))
+            φ = T(m < 0 ? π * (mod(0.37i, 1.0) - 0.5) : 6π * (mod(0.37i, 1.0) - 0.5))
+            (φ, m, (T(3mod(0.73i, 1.0) - 2), T(0.999mod(0.51i, 1.0))))
+        end
+        @test all(cases) do (φ, m, ns)
+            r = incomplete_integrals(φ, m, ns)
+            c = complete_integrals(m, ns)
+            bφ, bm = big(φ), big(m)
+            r.F ≈ₜ C.F(bφ, bm) && r.E ≈ₜ C.E(bφ, bm) && all(map((p, n) -> p ≈ₜ C.Pi(big(n), bφ, bm), r.Pi, ns)) &&
+                c.K ≈ₜ C.K(bm) && c.E ≈ₜ C.E(bm) && all(map((p, n) -> p ≈ₜ C.Pi(big(n), bm), c.Pi, ns))
+        end
+        # not real: NaN
+        @test all(isnan, Iterators.flatten(complete_integrals(T(1.5), (T(0.3),))))
+        @test isnan(only(incomplete_integrals(T(1.4), T(0.5), (T(2),)).Pi))
+        @test only(incomplete_integrals(T(0.3), T(0.5), (T(2),)).Pi) ≈ₜ C.Pi(big(T(2)), big(T(0.3)), big(T(0.5)))
+        @inferred incomplete_integrals(T(2), T(0.5), (T(0.3), T(0.6)))
+        f(φ, m, ns) = (incomplete_integrals(φ, m, ns); @allocated incomplete_integrals(φ, m, ns))
+        @test f(T(5), T(0.5), (T(0.3), T(0.6))) == 0
     end
 end
 

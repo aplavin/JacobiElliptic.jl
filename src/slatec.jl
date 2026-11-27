@@ -469,11 +469,14 @@ end
     DRFDJ(X, Y, Z, Ps::NTuple{N}) -> (RF, RD, NTuple{N} of RJ)
 
 `RF(X, Y, Z)`, `RD(X, Y, Z)` and `RJ(X, Y, Z, P)` for several `P`, from one shared duplication of `(X, Y, Z)` iterated
-until all of them have converged (the tolerances and series of `DRF`, `DRD`, `DRJ`). No error codes: arguments outside
-the domain give NaN for the integrals they enter, without holding up the others. Unrolled over `N`, allocation-free,
-GPU-compatible; inlined, an output the caller drops costs only its part in the convergence test.
+until all of them have converged (the tolerances and series of `DRF`, `DRD`, `DRJ`). No error codes: with two of
+`X, Y, Z` zero the integrals are infinite; other arguments outside the domain give NaN for the integrals they enter,
+without holding up the others. Unrolled over `N`, allocation-free, GPU-compatible; inlined, an output the caller drops
+costs only its part in the convergence test.
 """
 @inline function DRFDJ(X::T, Y::T, Z::T, Ps::NTuple{N,T}) where {N,T}
+    # divergent; the duplication would not converge
+    count(iszero, (X, Y, Z)) ≥ 2 && return (T(Inf), T(Inf), map(P -> P > zero(T) ? T(Inf) : T(NaN), Ps))
     state = (; XN = X, YN = Y, ZN = Z, PN = Ps, SIGMAD = zero(T), SIGMAJ = map(zero, Ps), POWER4 = one(T))
     dev = _drfdj_deviations(state)
     while _drfdj_unconverged(dev)

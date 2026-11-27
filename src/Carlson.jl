@@ -315,6 +315,37 @@ end
 Π = Pi
 
 """
+    complete_integrals(m, ns::NTuple{N}) -> (; K, E, Pi::NTuple{N})
+
+The complete integrals `K(m)`, `E(m)` and `Π(n|m)` for each `n` in `ns`, from one shared Carlson duplication
+([`DRFDJ`](@ref)). NaN where a value is not real (`m > 1`, `n > 1`); at `m = 1`, `K` is infinite and `E` is NaN.
+"""
+function complete_integrals(m::T, ns::NTuple{N,T}) where {N,T}
+    RF, RD, RJ = DRFDJ(zero(T), 1 - m, one(T), map(n -> 1 - n, ns))
+    (; K = RF, E = RF - m * RD / 3, Pi = map((n, rj) -> RF + n * rj / 3, ns, RJ))
+end
+
+"""
+    incomplete_integrals(φ, m, ns::NTuple{N}) -> (; F, E, Pi::NTuple{N})
+
+The incomplete integrals `F(φ|m)`, `E(φ|m)` and `Π(n; φ|m)` for each `n` in `ns`, from one shared Carlson duplication
+([`DRFDJ`](@ref)), for any real `φ` (its principal branch |φ| ≤ π/2 plus whole half-periods). NaN where a value is not
+real (`m sin²φ > 1`, or `n sin²φ ≥ 1` on the principal branch); where `m sin²φ = 1` on it (`F` infinite), `E` is NaN.
+"""
+function incomplete_integrals(φ::T, m::T, ns::NTuple{N,T}) where {N,T}
+    nπ = round(φ / T(π))
+    s, c = sincos(φ - nπ * T(π))
+    s2 = s * s
+    RF, RD, RJ = DRFDJ(c * c, 1 - m * s2, one(T), map(n -> 1 - n * s2, ns))
+    F = s * RF
+    E = s * (RF - m * s2 * RD / 3)
+    Pi = map((n, rj) -> s * (RF + n * s2 * rj / 3), ns, RJ)
+    iszero(nπ) && return (; F, E, Pi)
+    complete = complete_integrals(m, ns)
+    (; F = F + 2nπ * complete.K, E = E + 2nπ * complete.E, Pi = map((p, P) -> p + 2nπ * P, Pi, complete.Pi))
+end
+
+"""
     ellipj(u, m) -> (sn, cn, dn)
 
 Jacobi elliptic functions `sn(u|m)`, `cn(u|m)`, `dn(u|m)` from a single amplitude evaluation.

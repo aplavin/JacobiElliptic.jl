@@ -91,6 +91,18 @@
             @test Array(fukushima_sn_gpu) ≈ sn.(Ref(Fukushima()), us, 0.5f0)
         end
 
+        @testset "complete_integrals, incomplete_integrals" begin
+            (; complete_integrals, incomplete_integrals) = JacobiElliptic.CarlsonAlg
+            fepi(φ, m) = let r = incomplete_integrals(φ, m, (m / 2,)), c = complete_integrals(m, (m / 2,))
+                (r.F, r.E, only(r.Pi), c.K, c.E, only(c.Pi))
+            end
+            φs = Float32[-1.0, 0.3, 2.0, 7.0]
+            ms = Float32[0.0, 0.4, 0.7, 0.95]
+            r_gpu = fepi.(Metal.MtlArray(φs), Metal.MtlArray(ms))
+            @test r_gpu isa Metal.MtlArray
+            @test all(map((a, b) -> all(map(≈, a, b)), Array(r_gpu), fepi.(φs, ms)))
+        end
+
         @testset "DRFDJ" begin
             rfdj3(x, y, p) = JacobiElliptic.CarlsonAlg.DRFDJ(x, y, 1f0, (p, p / 2, 2p))
             xs = Float32[0.0, 0.2, 0.7, 1.0]

@@ -320,7 +320,7 @@ end
 The complete integrals `K(m)`, `E(m)` and `Π(n|m)` for each `n` in `ns`, from one shared Carlson duplication
 ([`DRFDJ`](@ref)). NaN where a value is not real (`m > 1`, `n > 1`); at `m = 1`, `K` is infinite and `E` is NaN.
 """
-function complete_integrals(m::T, ns::NTuple{N,T}) where {N,T}
+@inline function complete_integrals(m::T, ns::NTuple{N,T}) where {N,T}
     RF, RD, RJ = DRFDJ(zero(T), 1 - m, one(T), map(n -> 1 - n, ns))
     (; K = RF, E = RF - m * RD / 3, Pi = map((n, rj) -> RF + n * rj / 3, ns, RJ))
 end
@@ -332,7 +332,7 @@ The incomplete integrals `F(φ|m)`, `E(φ|m)` and `Π(n; φ|m)` for each `n` in 
 ([`DRFDJ`](@ref)), for any real `φ` (its principal branch |φ| ≤ π/2 plus whole half-periods). NaN where a value is not
 real (`m sin²φ > 1`, or `n sin²φ ≥ 1` on the principal branch); where `m sin²φ = 1` on it (`F` infinite), `E` is NaN.
 """
-function incomplete_integrals(φ::T, m::T, ns::NTuple{N,T}) where {N,T}
+@inline function incomplete_integrals(φ::T, m::T, ns::NTuple{N,T}) where {N,T}
     nπ = round(φ / T(π))
     s, c = sincos(φ - nπ * T(π))
     s2 = s * s

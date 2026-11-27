@@ -779,6 +779,36 @@ end
     end
 end
 
+@testset "DRFDJ(X, Y, Z, Ps::NTuple)" begin
+    C = JacobiElliptic.CarlsonAlg
+    DRFDJ = C.DRFDJ
+    for T in (Float64, Float32)
+        # realistic Carlson-form inputs, as for the batched DRJ
+        inputs = map(1:20_000) do i
+            φ = T(π / 2) * T(i / 20_001)
+            m = T(mod(0.618i, 1.0)); s2 = sin(φ)^2
+            ns = (T(mod(0.37i, 1.0)), T(mod(0.73i, 1.0)) - 3, 1 - T(10)^T(-mod(0.11i, 7.0)))
+            (cos(φ)^2, 1 - m * s2, one(T), map(n -> 1 - n * s2, ns))
+        end
+        ≈ₜ(a, b) = isapprox(a, b; rtol = 4eps(T))
+        @test all(inputs) do (X, Y, Z, Ps)
+            rf, rd, rj = DRFDJ(X, Y, Z, Ps)
+            rf ≈ₜ first(C.DRF(X, Y, Z)) && rd ≈ₜ first(C.DRD(X, Y, Z)) && all(map((r, P) -> r ≈ₜ first(C.DRJ(X, Y, Z, P)), rj, Ps))
+        end
+        x, y, z = T(0.3), T(0.7), one(T)
+        RF, RD, RJ = DRFDJ(x, y, z, ())
+        @test RF ≈ₜ first(C.DRF(x, y, z)) && RD ≈ₜ first(C.DRD(x, y, z)) && RJ === ()
+        # outside the domain: NaN for the integrals it enters, the others unaffected
+        @test all(isnan, Iterators.flatten(DRFDJ(T(NaN), y, z, (T(0.4),))))
+        @test all(isnan, Iterators.flatten(DRFDJ(-x, y, z, (T(0.4),))))
+        RJ = DRFDJ(x, y, z, (-one(T), zero(T), T(0.4)))[3]
+        @test isnan(RJ[1]) && isnan(RJ[2]) && RJ[3] ≈ₜ first(C.DRJ(x, y, z, T(0.4)))
+        @inferred DRFDJ(x, y, z, (T(0.2), T(0.4), T(0.6)))
+        f(X, Y, Z, Ps) = (DRFDJ(X, Y, Z, Ps); @allocated DRFDJ(X, Y, Z, Ps))
+        @test f(x, y, z, (T(0.2), T(0.4), T(0.6))) == 0
+    end
+end
+
 @testset "NaN/Inf inputs terminate" begin
     C = JacobiElliptic.CarlsonAlg
     FA = JacobiElliptic.FukushimaAlg

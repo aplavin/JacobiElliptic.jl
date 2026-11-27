@@ -574,5 +574,79 @@ end
     return (ans, 0, ansJ, IER)
 end
 
+"""
+    DRFDJ(X, Y, Z, Ps::NTuple{N}) -> (RF, RD, NTuple{N} of RJ)
+
+`RF(X, Y, Z)`, `RD(X, Y, Z)` and `RJ(X, Y, Z, P)` for several `P`, from one shared duplication of `(X, Y, Z)` iterated
+until all of them have converged (the tolerances and series of `DRF`, `DRD`, `DRJ`). No error codes: arguments outside
+the domain give NaN for the integrals they enter, without holding up the others. Unrolled over `N`, allocation-free,
+GPU-compatible; inlined, an output the caller drops costs only its part in the convergence test.
+"""
+@inline function DRFDJ(X::T, Y::T, Z::T, Ps::NTuple{N,T}) where {N,T}
+    state = (; XN = X, YN = Y, ZN = Z, PN = Ps, SIGMAD = zero(T), SIGMAJ = map(zero, Ps), POWER4 = one(T))
+    dev = _drfdj_deviations(state)
+    while _drfdj_unconverged(dev)
+        state = _drfdj_step(state)
+        dev = _drfdj_deviations(state)
+    end
+    (; SIGMAD, SIGMAJ, POWER4) = state
+    RJ = map(dev.J, SIGMAJ, Ps) do d, S, P
+        P > zero(T) ? 3S + POWER4 * _rj_series(d) : T(NaN)   # DRC returns 0 for P ≤ 0
+    end
+    (_rf_series(dev.F), 3SIGMAD + POWER4 * _rj_series(dev.D), RJ)
+end
+
+# means and relative deviations of the RF (X, Y, Z), RD (X, Y, Z, Z) and RJ (X, Y, Z, P) arguments
+@inline function _drfdj_deviations((; XN, YN, ZN, PN))
+    T = typeof(XN)
+    (; F = _deviations((XN + YN + ZN) * T(1 / 3), (XN, YN, ZN)),
+       D = _deviations((XN + YN + 3ZN) * T(1 / 5), (XN, YN, ZN, ZN)),
+       J = map(P -> _deviations((XN + YN + ZN + 2P) * T(1 / 5), (XN, YN, ZN, P)), PN))
+end
+@inline function _deviations(MU, args)
+    invMU = inv(MU)
+    (; MU, DEV = map(v -> (MU - v) * invMU, args))
+end
+
+# tolerances of DRF and DRD/DRJ; `≥` is false for NaN, so a NaN integral counts as converged
+@inline function _drfdj_unconverged((; F, D, J))
+    T = typeof(F.MU)
+    tol = (eps(T) / 6)^T(1 / 6)
+    maximum(abs, F.DEV) ≥ (2eps(T))^T(1 / 6) || maximum(abs, D.DEV) ≥ tol || any(map(d -> maximum(abs, d.DEV) ≥ tol, J))
+end
+
+# one duplication step, (X, Y, Z, P) → (· + λ)/4, adding this step's terms to the RD and RJ sums
+@inline function _drfdj_step((; XN, YN, ZN, PN, SIGMAD, SIGMAJ, POWER4))
+    XNROOT, YNROOT, ZNROOT = _sqrt(XN), _sqrt(YN), _sqrt(ZN)
+    LAMDA = muladd(XNROOT, YNROOT + ZNROOT, YNROOT * ZNROOT)
+    SIGMAJ = map(PN, SIGMAJ) do P, S
+        ALFA = muladd(P, XNROOT + YNROOT + ZNROOT, XNROOT * YNROOT * ZNROOT)^2
+        muladd(POWER4, first(DRC(ALFA, P * (P + LAMDA)^2)), S)
+    end
+    (; XN = (XN + LAMDA) / 4, YN = (YN + LAMDA) / 4, ZN = (ZN + LAMDA) / 4, PN = map(P -> (P + LAMDA) / 4, PN),
+       SIGMAD = muladd(POWER4, inv(ZNROOT * (ZN + LAMDA)), SIGMAD), SIGMAJ, POWER4 = POWER4 / 4)
+end
+
+# truncated series of RF, and of RD/RJ without their sums and 4⁻ⁿ factor, in the final deviations
+@inline function _rf_series((; MU, DEV))
+    T = typeof(MU)
+    XNDEV, YNDEV, ZNDEV = DEV
+    E2 = muladd(-ZNDEV, ZNDEV, XNDEV * YNDEV)
+    E3 = XNDEV * YNDEV * ZNDEV
+    (1 + muladd(E2, muladd(-T(3 / 44), E3, muladd(T(1 / 24), E2, -T(1 / 10))), T(1 / 14) * E3)) / _sqrt(MU)
+end
+@inline function _rj_series((; MU, DEV))
+    T = typeof(MU)
+    XNDEV, YNDEV, ZNDEV, PNDEV = DEV
+    EA = muladd(XNDEV, YNDEV + ZNDEV, YNDEV * ZNDEV)
+    EB = XNDEV * YNDEV * ZNDEV
+    EC = PNDEV * PNDEV
+    E2 = EA - 3EC
+    E3 = muladd(2PNDEV, EA - EC, EB)
+    S1 = 1 + E2 * (-T(3 / 14) + T(9 / 88) * E2 - T(9 / 52) * E3)
+    S2 = EB * (T(1 / 6) + PNDEV * (-T(3 / 11) + PNDEV * T(3 / 26)))
+    S3 = PNDEV * (EA * (T(1 / 3) - PNDEV * T(3 / 22)) - T(1 / 3) * EC)
+    (S1 + S2 + S3) / (MU * _sqrt(MU))
+end
 
 #end # module
